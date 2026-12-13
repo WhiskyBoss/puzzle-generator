@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>謎題產生器 Puzzle Generator — 數獨與數織</title>
+<meta name="description" content="即時產生唯一解數獨（回溯求解器＋唯一性檢查，含筆記、提示、檢查）與數織 Nonogram（預設圖案與隨機圖，自動計算行列線索）。">
+<style>
+:root{--bg:#0f1420;--panel:#171e2e;--panel2:#1f2940;--text:#eef1fa;--muted:#9aa7c2;--accent:#38bdf8;--accent2:#a78bfa;--good:#4ade80;--bad:#f87171;--border:#2a3550;--radius:14px}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif;line-height:1.55}
+.wrap{max-width:900px;margin:0 auto;padding:16px 14px 28px}
+header h1{font-size:clamp(1.45rem,4.5vw,2.1rem);margin:.2em 0 .1em}
+header h1 .grad{background:linear-gradient(90deg,#38bdf8,#a78bfa,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);margin:.1em 0 14px;font-size:.95rem}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tabs button{flex:1;font-size:1.05rem;font-weight:700;padding:13px;border-radius:12px}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:10px 16px;font-size:.95rem;cursor:pointer;min-height:44px;font-family:inherit}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:700}
+button[aria-pressed=true]{background:var(--accent);color:#04121f;border-color:var(--accent);font-weight:700}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px}
+.ctrlrow{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.ctrl label{display:block;font-size:.82rem;color:var(--muted);margin-bottom:4px}
+select{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px;font-size:1rem;font-family:inherit;min-height:44px}
+.status{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:.95rem;margin:10px 0;color:var(--muted)}
+.status b{color:var(--text);font-variant-numeric:tabular-nums}
+.msg{min-height:1.55em;font-weight:700;margin:8px 0 0}
+.msg.ok{color:var(--good)} .msg.no{color:var(--bad)}
+.hidden{display:none!important}
+/* 數獨盤面 */
+#sudoku-board{display:grid;grid-template-columns:repeat(9,1fr);max-width:520px;margin:6px auto;border:3px solid var(--accent);border-radius:8px;overflow:hidden;background:#0a0e18}
+.scell{position:relative;aspect-ratio:1/1;border:1px solid #26314d;background:#141b2c;color:var(--accent);font-size:clamp(17px,5.4vw,27px);font-weight:700;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;border-radius:0;min-height:0}
+.scell.given{color:var(--text);background:#1d2740}
+.scell.sel{background:#2c4a6b;box-shadow:inset 0 0 0 2px var(--accent)}
+.scell.peer{background:#1a2438}
+.scell.same{color:#f5b942}
+.scell.wrong{color:var(--bad);background:#3d1d28}
+.scell.br{border-right:2px solid var(--accent)} .scell.bb{border-bottom:2px solid var(--accent)}
+.scell .notes{display:grid;grid-template-columns:repeat(3,1fr);width:100%;height:100%;font-size:clamp(8px,2.4vw,12px);color:var(--muted);font-weight:400}
+.scell .notes span{display:flex;align-items:center;justify-content:center}
+.pad{display:grid;grid-template-columns:repeat(9,1fr);gap:6px;max-width:520px;margin:12px auto 0}
+.pad button{font-size:1.2rem;font-weight:700;padding:12px 0;border-radius:10px}
+.pad button small{display:block;font-size:.65rem;color:var(--muted);font-weight:400}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 2px;justify-content:center}
+/* 數織盤面 */
+#nono-scroll{overflow-x:auto;padding-bottom:4px}
+#nono-board{display:grid;gap:0;margin:6px auto;width:max-content;max-width:100%}
+.nclue{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums;padding:1px}
+.nclue.col{flex-direction:column;justify-content:flex-end;line-height:1.25}
+.nclue.row{justify-content:flex-end;gap:4px;padding-right:6px}
+.nclue.done{color:var(--good)}
+.ncell{aspect-ratio:1/1;border:1px solid #26314d;background:#141b2c;cursor:pointer;padding:0;border-radius:0;min-height:0;display:flex;align-items:center;justify-content:center;color:var(--bad);font-size:.95rem;font-weight:700;touch-action:manipulation}
+.ncell.fill{background:var(--accent2)}
+.ncell.br{border-right:2px solid #46588a}.ncell.bb{border-bottom:2px solid #46588a}
+.ncell.wrong{background:#3d1d28}
+.about{font-size:.93rem;color:#d5daec}
+.about h2{font-size:1rem;color:var(--accent);margin:.1em 0 .5em}
+.about code{background:var(--panel2);padding:1px 6px;border-radius:6px;font-size:.85em}
+footer{color:var(--muted);font-size:.8rem;text-align:center;margin-top:20px;line-height:1.7}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🧩 <span class="grad">謎題產生器</span> Puzzle Generator</h1>
+<p class="sub">每一局都是現場產生的新題：數獨保證唯一解，數織線索即時計算。選好難度，按「新謎題」就開始。</p>
+</header>
+
+<div class="tabs" role="tablist">
+<button id="tab-sudoku" aria-pressed="true">🔢 數獨 Sudoku</button>
+<button id="tab-nono" aria-pressed="false">🎨 數織 Nonogram</button>
+</div>
+
+<!-- ============ 數獨 ============ -->
+<section class="panel" id="panel-sudoku" aria-label="數獨">
+<div class="ctrlrow">
+<div class="ctrl"><label for="sel-sudoku-diff">難度（以提示數近似分級）</label>
+<select id="sel-sudoku-diff">
+<option value="easy">簡單（約 40 個提示）</option>
+<option value="medium" selected>中等（約 32 個提示）</option>
+<option value="hard">困難（約 26 個提示）</option>
+<option value="expert">專家（約 22 個提示）</option>
+</select></div>
+<button class="primary" id="btn-sudoku-new">🎲 新謎題</button>
+</div>
+<div class="status">
+<span>⏱️ 時間 <b id="sudoku-clock">00:00</b></span>
+<span>提示數 <b id="sudoku-givens">–</b></span>
+<span>錯誤 <b id="sudoku-mistakes">0</b></span>
+<span id="sudoku-state"></span>
+</div>
+<div id="sudoku-board" aria-label="數獨盤面"></div>
+<div class="pad" id="sudoku-pad"></div>
+<div class="btnrow">
+<button id="btn-notes" aria-pressed="false">✏️ 筆記模式</button>
+<button id="btn-sudoku-erase">⌫ 清除</button>
+<button id="btn-sudoku-check">✔️ 檢查</button>
+<button id="btn-sudoku-hint">💡 提示一格</button>
+<button id="btn-sudoku-reveal">👁️ 公布解答</button>
+</div>
+<p class="msg" id="sudoku-msg" aria-live="polite"></p>
+<p style="color:var(--muted);font-size:.88rem">操作：點選格子後按數字鍵盤（或實體鍵盤 1–9，Backspace 清除，N 切換筆記）。難度以提示數（givens）近似分級，並非以解題技巧評級；每一題都經求解器驗證為唯一解。</p>
+</section>
+
+<!-- ============ 數織 ============ -->
+<section class="panel hidden" id="panel-nono" aria-label="數織">
+<div class="ctrlrow">
+<div class="ctrl"><label for="sel-nono-diff">難度（盤面大小）</label>
+<select id="sel-nono-diff">
+<option value="easy">簡單 5×5</option>
+<option value="medium" selected>中等 10×10</option>
+<option value="hard">困難 15×15</option>
+</select></div>
+<div class="ctrl"><label for="sel-nono-source">圖案來源</label>
+<select id="sel-nono-source">
+<option value="mix" selected>混合（圖案／隨機）</option>
+<option value="preset">預設圖案</option>
+<option value="random">隨機圖案</option>
+</select></div>
+<button class="primary" id="btn-nono-new">🎲 新謎題</button>
+</div>
+<div class="status">
+<span>⏱️ 時間 <b id="nono-clock">00:00</b></span>
+<span>圖案 <b id="nono-name">–</b></span>
+<span id="nono-state"></span>
+</div>
+<div id="nono-scroll"><div id="nono-board" aria-label="數織盤面"></div></div>
+<div class="btnrow">
+<button id="btn-nono-mode-fill" aria-pressed="true">⬛ 塗黑</button>
+<button id="btn-nono-mode-x" aria-pressed="false">✕ 標記空白</button>
+<button id="btn-nono-check">✔️ 檢查</button>
+<button id="btn-nono-hint">💡 提示一格</button>
+<button id="btn-nono-reveal">👁️ 公布解答</button>
+</div>
+<p class="msg" id="nono-msg" aria-live="polite"></p>
+<p style="color:var(--muted);font-size:.88rem">玩法：每列／每行旁的數字表示該列／行中連續塗黑格的長度（依序排列，彼此至少隔一格空白）。例如「2 1」代表先有連續 2 格黑、隔開後再 1 格黑。點格子塗黑或標 ✕（再點一次取消）；桌機也可右鍵標 ✕。只要所有線索都滿足即算完成（隨機圖可能有多種符合線索的填法）。</p>
+</section>
+
+<section class="panel about">
+<h2>⚙️ 產生器怎麼運作？</h2>
+<p><b>數獨</b>：先用回溯法（backtracking）＋隨機數字順序產生完整解，再依隨機順序逐格挖洞；每挖一格就用「最少候選格優先（MRV）」求解器數解的個數，若不再唯一就把數字放回。因此每一題都保證<b>恰好一個解</b>。難度以剩下的提示數近似分級（提示越少通常越難），並非以 X-Wing 等解題技巧評級。</p>
+<p><b>數織</b>：圖案來自預設點陣圖（愛心、房子、火箭…，依盤面大小縮放）或左右對稱的隨機圖；行列線索由圖案即時計算連續黑格長度。檢查勝負以「所有線索是否被滿足」為準。</p>
+</section>
+
+<footer>
+免責聲明：本頁為非營利教育／娛樂用途的謎題產生器，題目皆由瀏覽器即時演算產生，難度分級為近似參考，不保證與任何競賽或出版品的評級一致。計時與成績僅在本頁顯示，不會上傳。
+</footer>
+</div>
+
+<script>
+"use strict";
+/* ================= 共用 ================= */
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function shuffle(arr,rng){const a=arr.slice();const r=rng||Math.random;for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}return a;}
+
+/* ================= 數獨核心 =================
+   grid：長度 81 的陣列，0=空格，1..9=數字，索引 = 列*9+行 */
+const SUDOKU_DIFF={
+  easy:{label:"簡單",givens:40},
+  medium:{label:"中等",givens:32},
+  hard:{label:"困難",givens:26},
+  expert:{label:"專家",givens:22}
+};
+function sudokuCandidates(grid,idx){
+  const r=(idx/9)|0,c=idx%9,used=new Set();
+  for(let k=0;k<9;k++){used.add(grid[r*9+k]);used.add(grid[k*9+c]);}
+  const br=(r/3|0)*3,bc=(c/3|0)*3;
+  for(let dr=0;dr<3;dr++)for(let dc=0;dc<3;dc++)used.add(grid[(br+dr)*9+bc+dc]);
+  const out=[];for(let d=1;d<=9;d++)if(!used.has(d))out.push(d);
+  return out;
+}
+/* 數解的個數（上限 limit），MRV 啟發式；不修改輸入 */
+function countSolutions(grid,limit){
+  limit=limit||2;
+  const g=grid.slice();let count=0;
+  (function bt(){
+    if(count>=limit)return;
+    let best=-1,bestCands=null;
+    for(let i=0;i<81;i++){
+      if(g[i]!==0)continue;
+      const cands=sudokuCandidates(g,i);
+      if(cands.length===0)return;
+      if(!bestCands||cands.length<bestCands.length){best=i;bestCands=cands;if(cands.length===1)break;}
+    }
+    if(best===-1){count++;return;}
+    for(const d of bestCands){g[best]=d;bt();g[best]=0;if(count>=limit)return;}
+  })();
+  return count;
+}
+function solveSudoku(grid){
+  const g=grid.slice();let found=null;
+  (function bt(){
+    if(found)return;
+    let best=-1,bestCands=null;
+    for(let i=0;i<81;i++){
+      if(g[i]!==0)continue;
+      const cands=sudokuCandidates(g,i);
+      if(cands.length===0)return;
+      if(!bestCands||cands.length<bestCands.length){best=i;bestCands=cands;if(cands.length===1)break;}
+    }
+    if(best===-1){found=g.slice();return;}
+    for(const d of bestCands){g[best]=d;bt();g[best]=0;if(found)return;}
+  })();
+  return found;
+}
+function isValidSolution(grid){
+  if(!grid||grid.length!==81)return false;
+  const unitOk=idxs=>{const s=new Set(idxs.map(i=>grid[i]));return s.size===9&&!s.has(0);};
+  for(let k=0;k<9;k++){
+    if(!unitOk(Array.from({length:9},(_,i)=>k*9+i)))return false;
+    if(!unitOk(Array.from({length:9},(_,i)=>i*9+k)))return false;
+    const br=(k/3|0)*3,bc=(k%3)*3,box=[];
+    for(let dr=0;dr<3;dr++)for(let dc=0;dc<3;dc++)box.push((br+dr)*9+bc+dc);
+    if(!unitOk(box))return false;
+  }
+  return true;
+}
+function generateSolution(rng){
+  const g=new Array(81).fill(0);
+  (function bt(pos){
+    if(pos===81)return true;
+    if(g[pos]!==0)return bt(pos+1);
+    for(const d of shuffle(sudokuCandidates(g,pos),rng)){
+      g[pos]=d;if(bt(pos+1))return true;g[pos]=0;
+    }
+    return false;
+  })(0);
+  return g;
+}
+function generatePuzzle(diffKey,rng){
+  const diff=SUDOKU_DIFF[diffKey]||SUDOKU_DIFF.medium;
+  let best=null;
+  /* 挖洞可能卡在局部最小（提示數降不下去），未達目標就換一組解重挖，保留最佳 */
+  for(let attempt=0;attempt<4;attempt++){
+    const solution=generateSolution(rng);
+    const puzzle=solution.slice();
+    let givens=81;
+    for(let pass=0;pass<2&&givens>diff.givens;pass++){
+      for(const idx of shuffle(Array.from({length:81},(_,i)=>i),rng)){
+        if(givens<=diff.givens)break;
+        if(puzzle[idx]===0)continue;
+        const backup=puzzle[idx];puzzle[idx]=0;
+        if(countSolutions(puzzle,2)!==1)puzzle[idx]=backup;
+        else givens--;
+      }
+    }
+    if(!best||givens<best.givens)best={puzzle,solution,givens};
+    if(givens<=diff.givens)break;
+  }
+  return{puzzle:best.puzzle,solution:best.solution,givens:best.givens,
+    difficulty:diffKey in SUDOKU_DIFF?diffKey:"medium",target:diff.givens};
+}
+function checkSudokuPlayer(player,solution){
+  const wrong=[];let empty=0,correct=0;
+  for(let i=0;i<81;i++){
+    if(player[i]===0)empty++;
+    else if(player[i]!==solution[i])wrong.push(i);
+    else correct++;
+  }
+  return{wrong,empty,correct,solved:empty===0&&wrong.length===0};
+}
+function sudokuHintCell(player,solution,rng){
+  const bad=[];
+  for(let i=0;i<81;i++)if(player[i]!==solution[i])bad.push(i);
+  if(!bad.length)return null;
+  const idx=bad[Math.floor((rng||Math.random)()*bad.length)];
+  return{idx,value:solution[idx]};
+}
+
+/* ================= 數織核心 =================
+   grid：長度 size*size，1=塗黑、0=空白；玩家盤面另以 2=✕ 標記 */
+const NONO_DIFF={easy:{label:"簡單",size:5},medium:{label:"中等",size:10},hard:{label:"困難",size:15}};
+const SHAPES=[
+{name:"愛心",rows:[".##....##.","####..####","##########","##########",".########.",".########.","..######..","...####...","....##....",".........."]},
+{name:"房子",rows:["....##....","...####...","..######..",".########.","##########","..######..","..#....#..","..#.##.#..","..#.##.#..","..######.."]},
+{name:"松樹",rows:["....##....","...####...","..######..",".########.","..######..",".########.","##########","....##....","....##....","...####..."]},
+{name:"火箭",rows:["....##....","...####...","...#..#...","...####...","..######..","..######..",".########.",".#.##.#.#.","....##....","...#..#..."]},
+{name:"小魚",rows:["..........","....#####.","..#######.",".#########","##########",".#########","..#######.","....#####.","..........",".........."]},
+{name:"花朵",rows:["..##..##..",".########.",".########.","..######..","...####...","....##....",".#..##....","..####....","....##....","...####..."]},
+{name:"星星",rows:["....##....","....##....","...####...","##########",".########.","..######..","..######..",".###..###.","##......##",".........."]},
+{name:"小船",rows:["....#.....","....##....","....###...","....####..","....#.....",".########.","..######..","...####...","..........","~..~..~..~"]}
+];
+function shapeToGrid(shape){
+  const size=shape.rows.length,grid=new Array(size*size).fill(0);
+  shape.rows.forEach((row,r)=>{
+    for(let c=0;c<size;c++)grid[r*size+c]=(row[c]==="#")?1:0;
+  });
+  return{grid,size};
+}
+function scaleGrid(grid,size,newSize){
+  if(size===newSize)return grid.slice();
+  const out=new Array(newSize*newSize).fill(0);
+  for(let r=0;r<newSize;r++)for(let c=0;c<newSize;c++){
+    const sr=Math.min(size-1,Math.floor(r*size/newSize));
+    const sc=Math.min(size-1,Math.floor(c*size/newSize));
+    out[r*newSize+c]=grid[sr*size+sc];
+  }
+  return out;
+}
+function randomNonoGrid(size,density,rng){
+  const r=rng||Math.random,d=density==null?0.55:density;
+  const grid=new Array(size*size).fill(0);
+  for(let row=0;row<size;row++)for(let c=0;c<Math.ceil(size/2);c++){
+    const v=r()<d?1:0;
+    grid[row*size+c]=v;grid[row*size+(size-1-c)]=v; /* 左右對稱，圖案較好看 */
+  }
+  return grid;
+}
+function cluesForLine(line){
+  const clues=[];let run=0;
+  for(const v of line){
+    if(v===1)run++;
+    else if(run>0){clues.push(run);run=0;}
+  }
+  if(run>0)clues.push(run);
+  return clues.length?clues:[0];
+}
+function cluesForGrid(grid,size){
+  const rows=[],cols=[];
+  for(let r=0;r<size;r++)rows.push(cluesForLine(grid.slice(r*size,r*size+size)));
+  for(let c=0;c<size;c++){
+    const col=[];for(let r=0;r<size;r++)col.push(grid[r*size+c]);
+    cols.push(cluesForLine(col));
+  }
+  return{rows,cols};
+}
+function generateNonogram(opts){
+  opts=opts||{};
+  const size=opts.size||10,rng=opts.rng;
+  let source=opts.source||"mix";
+  if(source==="mix")source=(rng||Math.random)()<0.5?"preset":"random";
+  let grid,name;
+  if(source==="preset"){
+    const idx=opts.shapeIdx!=null?opts.shapeIdx:Math.floor((rng||Math.random)()*SHAPES.length);
+    const shape=SHAPES[((idx%SHAPES.length)+SHAPES.length)%SHAPES.length];
+    const base=shapeToGrid(shape);
+    grid=scaleGrid(base.grid,base.size,size);name=shape.name;
+  }else{
+    grid=randomNonoGrid(size,opts.density,rng);name="隨機圖案";
+  }
+  const clues=cluesForGrid(grid,size);
+  return{size,grid,name,source,rowClues:clues.rows,colClues:clues.cols};
+}
+function cluesSatisfied(player,size,rowClues,colClues){
+  const filled=player.map(v=>v===1?1:0);
+  const now=cluesForGrid(filled,size);
+  const eq=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  return now.rows.every((r,i)=>eq(r,rowClues[i]))&&now.cols.every((c,i)=>eq(c,colClues[i]));
+}
+function checkNonogram(player,solution,size,rowClues,colClues){
+  let wrongFilled=0,missing=0,correctFilled=0;
+  for(let i=0;i<size*size;i++){
+    if(player[i]===1&&solution[i]===1)correctFilled++;
+    else if(player[i]===1&&solution[i]===0)wrongFilled++;
+    else if(player[i]!==1&&solution[i]===1)missing++;
+  }
+  return{wrongFilled,missing,correctFilled,
+    matchesSolution:wrongFilled===0&&missing===0,
+    solved:cluesSatisfied(player,size,rowClues,colClues)};
+}
+function nonogramHintCell(player,solution,rng){
+  const wrong=[],missing=[];
+  for(let i=0;i<solution.length;i++){
+    if(player[i]===1&&solution[i]===0)wrong.push(i);
+    else if(player[i]!==1&&solution[i]===1)missing.push(i);
+    else if(player[i]===0&&solution[i]===0)missing.push(i); /* 也可提示標 ✕ */
+  }
+  const pool=wrong.length?wrong:missing;
+  if(!pool.length)return null;
+  const idx=pool[Math.floor((rng||Math.random)()*pool.length)];
+  return{idx,value:solution[idx]===1?1:2};
+}
+
+/* ================= 遊戲狀態 ================= */
+const sudoku={puzzle:[],solution:[],player:[],given:[],notes:[],selected:-1,
+  notesMode:false,mistakes:0,givens:0,difficulty:"medium",finished:false,revealed:false};
+function newSudoku(diffKey,rng){
+  const g=generatePuzzle(diffKey,rng);
+  sudoku.puzzle=g.puzzle;sudoku.solution=g.solution;
+  sudoku.player=g.puzzle.slice();
+  sudoku.given=g.puzzle.map(v=>v!==0);
+  sudoku.notes=Array.from({length:81},()=>[]);
+  sudoku.selected=g.puzzle.findIndex(v=>v===0);
+  sudoku.mistakes=0;sudoku.givens=g.givens;sudoku.difficulty=g.difficulty;
+  sudoku.finished=false;sudoku.revealed=false;
+  return sudoku;
+}
+function sudokuSelect(idx){if(idx>=0&&idx<81)sudoku.selected=idx;return sudoku.selected;}
+function sudokuInput(digit){
+  const i=sudoku.selected;
+  if(i<0||sudoku.given[i]||sudoku.finished)return{ok:false};
+  if(sudoku.notesMode){
+    const notes=sudoku.notes[i],at=notes.indexOf(digit);
+    if(at>=0)notes.splice(at,1);else{notes.push(digit);notes.sort();}
+    return{ok:true,notes:notes.slice()};
+  }
+  sudoku.player[i]=digit;sudoku.notes[i]=[];
+  const correct=digit===sudoku.solution[i];
+  if(!correct)sudoku.mistakes++;
+  const solved=checkSudokuPlayer(sudoku.player,sudoku.solution).solved;
+  if(solved)sudoku.finished=true;
+  return{ok:true,correct,solved};
+}
+function sudokuErase(){
+  const i=sudoku.selected;
+  if(i<0||sudoku.given[i])return{ok:false};
+  sudoku.player[i]=0;sudoku.notes[i]=[];
+  return{ok:true};
+}
+function sudokuCheck(){return checkSudokuPlayer(sudoku.player,sudoku.solution);}
+function sudokuHint(rng){
+  const hint=sudokuHintCell(sudoku.player,sudoku.solution,rng);
+  if(!hint)return null;
+  sudoku.selected=hint.idx;
+  if(!sudoku.given[hint.idx]){sudoku.player[hint.idx]=hint.value;sudoku.notes[hint.idx]=[];}
+  if(checkSudokuPlayer(sudoku.player,sudoku.solution).solved)sudoku.finished=true;
+  return hint;
+}
+function sudokuReveal(){
+  sudoku.player=sudoku.solution.slice();sudoku.revealed=true;sudoku.finished=true;
+  return sudoku.player;
+}
+
+const nonogram={size:10,solution:[],player:[],rowClues:[],colClues:[],name:"",
+  mode:"fill",finished:false,revealed:false};
+function newNonogram(opts){
+  opts=opts||{};
+  const size=opts.size||(NONO_DIFF[opts.difficulty]||NONO_DIFF.medium).size;
+  const g=generateNonogram({size,source:opts.source,rng:opts.rng,shapeIdx:opts.shapeIdx,density:opts.density});
+  nonogram.size=g.size;nonogram.solution=g.grid;nonogram.name=g.name;
+  nonogram.rowClues=g.rowClues;nonogram.colClues=g.colClues;
+  nonogram.player=new Array(g.size*g.size).fill(0);
+  nonogram.finished=false;nonogram.revealed=false;
+  return nonogram;
+}
+/* val: 0 空、1 塗黑、2 ✕；同值再按一次取消 */
+function nonoSet(idx,val){
+  if(idx<0||idx>=nonogram.player.length||nonogram.finished)return{ok:false};
+  nonogram.player[idx]=(nonogram.player[idx]===val)?0:val;
+  const solved=cluesSatisfied(nonogram.player,nonogram.size,nonogram.rowClues,nonogram.colClues);
+  if(solved)nonogram.finished=true;
+  return{ok:true,value:nonogram.player[idx],solved};
+}
+function nonoCycle(idx,mode){
+  return nonoSet(idx,(mode||nonogram.mode)==="x"?2:1);
+}
+function nonoCheck(){
+  return checkNonogram(nonogram.player,nonogram.solution,nonogram.size,nonogram.rowClues,nonogram.colClues);
+}
+function nonoHint(rng){
+  const hint=nonogramHintCell(nonogram.player,nonogram.solution,rng);
+  if(!hint)return null;
+  nonogram.player[hint.idx]=hint.value;
+  if(cluesSatisfied(nonogram.player,nonogram.size,nonogram.rowClues,nonogram.colClues))nonogram.finished=true;
+  return hint;
+}
+function nonoReveal(){
+  nonogram.player=nonogram.solution.map(v=>v===1?1:2);
+  nonogram.revealed=true;nonogram.finished=true;
+  return nonogram.player;
+}
+
+window.__app={SUDOKU_DIFF,NONO_DIFF,SHAPES,sudoku,nonogram,
+  mulberry32,shuffle,
+  sudokuCandidates,countSolutions,solveSudoku,isValidSolution,generateSolution,generatePuzzle,
+  checkSudokuPlayer,sudokuHintCell,
+  shapeToGrid,scaleGrid,randomNonoGrid,cluesForLine,cluesForGrid,generateNonogram,
+  cluesSatisfied,checkNonogram,nonogramHintCell,
+  newSudoku,sudokuSelect,sudokuInput,sudokuErase,sudokuCheck,sudokuHint,sudokuReveal,
+  newNonogram,nonoSet,nonoCycle,nonoCheck,nonoHint,nonoReveal};
+
+/* ================= UI 層 ================= */
+const $=id=>document.getElementById(id);
+const fmtClock=s=>String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
+const timers={sudoku:{t:null,sec:0},nono:{t:null,sec:0}};
+function startTimer(key,elId){
+  stopTimer(key);timers[key].sec=0;$(elId).textContent="00:00";
+  timers[key].t=setInterval(()=>{timers[key].sec++;$(elId).textContent=fmtClock(timers[key].sec);},1000);
+}
+function stopTimer(key){if(timers[key].t){clearInterval(timers[key].t);timers[key].t=null;}}
+
+/* ---- 數獨 UI ---- */
+let sudokuWrong=new Set();
+function renderSudoku(){
+  const board=$("sudoku-board");board.innerHTML="";
+  const sel=sudoku.selected,sr=(sel/9)|0,sc=sel%9,selVal=sel>=0?sudoku.player[sel]:0;
+  for(let i=0;i<81;i++){
+    const r=(i/9)|0,c=i%9,b=document.createElement("button");
+    b.className="scell"+(sudoku.given[i]?" given":"")+(i===sel?" sel":"")+
+      ((r===sr||c===sc||((r/3|0)===(sr/3|0)&&(c/3|0)===(sc/3|0)))?" peer":"")+
+      (selVal&&sudoku.player[i]===selVal&&i!==sel?" same":"")+
+      (sudokuWrong.has(i)?" wrong":"")+(c%3===2&&c<8?" br":"")+(r%3===2&&r<8?" bb":"");
+    b.setAttribute("aria-label",`第${r+1}列第${c+1}行`);
+    if(sudoku.player[i])b.textContent=sudoku.player[i];
+    else if(sudoku.notes[i].length){
+      const n=document.createElement("span");n.className="notes";
+      for(let d=1;d<=9;d++){const s=document.createElement("span");
+        s.textContent=sudoku.notes[i].includes(d)?d:"";n.appendChild(s);}
+      b.appendChild(n);
+    }
+    b.addEventListener("click",()=>{sudokuSelect(i);renderSudoku();});
+    board.appendChild(b);
+  }
+  $("sudoku-givens").textContent=sudoku.givens;
+  $("sudoku-mistakes").textContent=sudoku.mistakes;
+  const counts=new Array(10).fill(0);
+  sudoku.player.forEach(v=>counts[v]++);
+  document.querySelectorAll("#sudoku-pad button").forEach((b,i)=>{
+    b.innerHTML=`${i+1}<small>剩 ${Math.max(0,9-counts[i+1])}</small>`;
+  });
+}
+function sudokuMsg(text,cls){const m=$("sudoku-msg");m.textContent=text;m.className="msg "+(cls||"");}
+function startSudokuUI(){
+  newSudoku($("sel-sudoku-diff").value);
+  sudokuWrong=new Set();
+  $("sudoku-state").textContent=SUDOKU_DIFF[sudoku.difficulty].label;
+  renderSudoku();startTimer("sudoku","sudoku-clock");
+  sudokuMsg("");
+}
+function sudokuAfterInput(res){
+  sudokuWrong=new Set();renderSudoku();
+  if(res&&res.solved){
+    stopTimer("sudoku");
+    sudokuMsg(`🎉 完成了！用時 ${fmtClock(timers.sudoku.sec)}，錯誤 ${sudoku.mistakes} 次。`,"ok");
+  }
+}
+
+/* ---- 數織 UI ---- */
+let nonoWrong=new Set();
+function renderNono(){
+  const size=nonogram.size,board=$("nono-board");
+  const cell=size<=5?52:size<=10?36:27;
+  board.style.gridTemplateColumns=`auto repeat(${size},${cell}px)`;
+  board.innerHTML="";
+  const corner=document.createElement("div");board.appendChild(corner);
+  const filled=nonogram.player.map(v=>v===1?1:0);
+  const now=cluesForGrid(filled,size);
+  const eq=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  for(let c=0;c<size;c++){
+    const d=document.createElement("div");
+    d.className="nclue col"+(eq(now.cols[c],nonogram.colClues[c])?" done":"");
+    d.innerHTML=nonogram.colClues[c].map(n=>`<span>${n}</span>`).join("");
+    board.appendChild(d);
+  }
+  for(let r=0;r<size;r++){
+    const d=document.createElement("div");
+    d.className="nclue row"+(eq(now.rows[r],nonogram.rowClues[r])?" done":"");
+    d.innerHTML=nonogram.rowClues[r].map(n=>`<span>${n}</span>`).join("");
+    board.appendChild(d);
+    for(let c=0;c<size;c++){
+      const i=r*size+c,b=document.createElement("button");
+      b.className="ncell"+(nonogram.player[i]===1?" fill":"")+
+        (nonoWrong.has(i)?" wrong":"")+(c%5===4&&c<size-1?" br":"")+(r%5===4&&r<size-1?" bb":"");
+      b.style.width=cell+"px";b.style.height=cell+"px";
+      b.textContent=nonogram.player[i]===2?"✕":"";
+      b.setAttribute("aria-label",`第${r+1}列第${c+1}行`);
+      b.addEventListener("click",()=>nonoAfter(nonoCycle(i)));
+      b.addEventListener("contextmenu",e=>{e.preventDefault();nonoAfter(nonoCycle(i,"x"));});
+      board.appendChild(b);
+    }
+  }
+  $("nono-name").textContent=nonogram.revealed?nonogram.name:"？？？";
+}
+function nonoMsg(text,cls){const m=$("nono-msg");m.textContent=text;m.className="msg "+(cls||"");}
+function nonoAfter(res){
+  nonoWrong=new Set();renderNono();
+  if(res&&res.solved){
+    stopTimer("nono");nonogram.revealed=true;renderNono();
+    nonoMsg(`🎉 完成了！圖案是「${nonogram.name}」，用時 ${fmtClock(timers.nono.sec)}。`,"ok");
+  }
+}
+function startNonoUI(){
+  newNonogram({difficulty:$("sel-nono-diff").value,source:$("sel-nono-source").value});
+  nonoWrong=new Set();
+  $("nono-state").textContent=`${nonogram.size}×${nonogram.size}`;
+  renderNono();startTimer("nono","nono-clock");nonoMsg("");
+}
+
+function init(){
+  /* 數字鍵盤 */
+  const pad=$("sudoku-pad");
+  for(let d=1;d<=9;d++){
+    const b=document.createElement("button");b.textContent=d;
+    b.addEventListener("click",()=>sudokuAfterInput(sudokuInput(d)));
+    pad.appendChild(b);
+  }
+  $("btn-sudoku-new").addEventListener("click",startSudokuUI);
+  $("btn-notes").addEventListener("click",e=>{
+    sudoku.notesMode=!sudoku.notesMode;
+    e.currentTarget.setAttribute("aria-pressed",String(sudoku.notesMode));
+  });
+  $("btn-sudoku-erase").addEventListener("click",()=>{sudokuErase();sudokuAfterInput(null);});
+  $("btn-sudoku-check").addEventListener("click",()=>{
+    const res=sudokuCheck();sudokuWrong=new Set(res.wrong);renderSudoku();
+    if(res.solved){stopTimer("sudoku");sudokuMsg("🎉 全部正確，完成了！","ok");}
+    else if(res.wrong.length)sudokuMsg(`有 ${res.wrong.length} 格填錯（紅色），還有 ${res.empty} 格未填。`,"no");
+    else sudokuMsg(`目前填的都正確，還有 ${res.empty} 格未填。`,"ok");
+  });
+  $("btn-sudoku-hint").addEventListener("click",()=>{
+    const hint=sudokuHint();
+    if(hint){sudokuMsg(`💡 第 ${(hint.idx/9|0)+1} 列第 ${hint.idx%9+1} 行是 ${hint.value}。`);sudokuAfterInput({solved:sudoku.finished});}
+    else sudokuMsg("已經全部正確了！","ok");
+  });
+  $("btn-sudoku-reveal").addEventListener("click",()=>{
+    sudokuReveal();stopTimer("sudoku");sudokuWrong=new Set();renderSudoku();
+    sudokuMsg("已公布解答。按「新謎題」再挑戰一局。");
+  });
+  document.addEventListener("keydown",e=>{
+    if($("panel-sudoku").classList.contains("hidden"))return;
+    if(e.key>="1"&&e.key<="9")sudokuAfterInput(sudokuInput(parseInt(e.key,10)));
+    else if(e.key==="Backspace"||e.key==="Delete"){sudokuErase();sudokuAfterInput(null);}
+    else if(e.key==="n"||e.key==="N")$("btn-notes").click();
+    else if(e.key.startsWith("Arrow")){
+      e.preventDefault();
+      let i=sudoku.selected<0?0:sudoku.selected;
+      if(e.key==="ArrowLeft")i=Math.max(0,i-1);
+      if(e.key==="ArrowRight")i=Math.min(80,i+1);
+      if(e.key==="ArrowUp")i=Math.max(0,i-9);
+      if(e.key==="ArrowDown")i=Math.min(80,i+9);
+      sudokuSelect(i);renderSudoku();
+    }
+  });
+  /* 數織控制 */
+  $("btn-nono-new").addEventListener("click",startNonoUI);
+  const setMode=m=>{
+    nonogram.mode=m;
+    $("btn-nono-mode-fill").setAttribute("aria-pressed",String(m==="fill"));
+    $("btn-nono-mode-x").setAttribute("aria-pressed",String(m==="x"));
+  };
+  $("btn-nono-mode-fill").addEventListener("click",()=>setMode("fill"));
+  $("btn-nono-mode-x").addEventListener("click",()=>setMode("x"));
+  $("btn-nono-check").addEventListener("click",()=>{
+    const res=nonoCheck();
+    nonoWrong=new Set(nonogram.player.map((v,i)=>(v===1&&nonogram.solution[i]===0)?i:-1).filter(i=>i>=0));
+    renderNono();
+    if(res.solved){stopTimer("nono");nonogram.revealed=true;renderNono();
+      nonoMsg(`🎉 所有線索都滿足，完成了！圖案是「${nonogram.name}」。`,"ok");}
+    else nonoMsg(`還沒完成：塗錯 ${res.wrongFilled} 格（紅色）、漏塗 ${res.missing} 格。`,"no");
+  });
+  $("btn-nono-hint").addEventListener("click",()=>{
+    const hint=nonoHint();renderNono();
+    if(hint)nonoMsg(`💡 第 ${(hint.idx/nonogram.size|0)+1} 列第 ${hint.idx%nonogram.size+1} 行${hint.value===1?"要塗黑":"是空白（✕）"}。`);
+    else nonoMsg("盤面已經和解答一致了！","ok");
+    if(nonogram.finished)nonoAfter({solved:true});
+  });
+  $("btn-nono-reveal").addEventListener("click",()=>{
+    nonoReveal();stopTimer("nono");nonoWrong=new Set();renderNono();
+    nonoMsg(`已公布解答，圖案是「${nonogram.name}」。`);
+  });
+  /* 分頁切換 */
+  const showTab=which=>{
+    $("panel-sudoku").classList.toggle("hidden",which!=="sudoku");
+    $("panel-nono").classList.toggle("hidden",which!=="nono");
+    $("tab-sudoku").setAttribute("aria-pressed",String(which==="sudoku"));
+    $("tab-nono").setAttribute("aria-pressed",String(which==="nono"));
+  };
+  $("tab-sudoku").addEventListener("click",()=>showTab("sudoku"));
+  $("tab-nono").addEventListener("click",()=>showTab("nono"));
+  startSudokuUI();startNonoUI();
+}
+init();
+</script>
+</body>
+</html>
